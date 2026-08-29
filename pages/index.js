@@ -255,8 +255,11 @@ export default function Game() {
 
         <div style={{ marginTop: 28, paddingTop: 20, borderTop: "1px solid #16162a" }}>
           <div style={{ fontSize: 10, letterSpacing: "0.3em", color: "#444", marginBottom: 10, textTransform: "uppercase" }}>Nova campanha</div>
-          <a href="/v2" style={{ display: "block", width: "100%", boxSizing: "border-box", padding: "14px", background: "transparent", color: "#c8bfb0", border: "1px solid #2a2a3a", borderRadius: 4, fontSize: 13, letterSpacing: "0.15em", textTransform: "uppercase", textDecoration: "none", fontFamily: "Georgia, serif", textAlign: "center" }}>
+          <a href="/v2" style={{ display: "block", width: "100%", boxSizing: "border-box", padding: "14px", background: "transparent", color: "#c8bfb0", border: "1px solid #2a2a3a", borderRadius: 4, fontSize: 13, letterSpacing: "0.15em", textTransform: "uppercase", textDecoration: "none", fontFamily: "Georgia, serif", textAlign: "center", marginBottom: 10 }}>
             Jogar V2 · Linha de Sucessão
+          </a>
+          <a href="/governo" style={{ display: "block", width: "100%", boxSizing: "border-box", padding: "14px", background: "transparent", color: "#c8bfb0", border: "1px solid #2a2a3a", borderRadius: 4, fontSize: 13, letterSpacing: "0.15em", textTransform: "uppercase", textDecoration: "none", fontFamily: "Georgia, serif", textAlign: "center" }}>
+            Continuação do Governo
           </a>
         </div>
       </div>

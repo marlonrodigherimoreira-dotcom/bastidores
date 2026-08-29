@@ -17,16 +17,30 @@ const ACTORS = [
   ["Gen. Espada", "?"], ["Dep. Mende", "Congresso"],
 ];
 
-async function callAPI(messages) {
+async function callAPI(messages, turn) {
   const res = await fetch("/api/chat", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ messages, version: "v2" }),
+    body: JSON.stringify({ messages, version: "v2", turn }),
   });
   const data = await res.json();
   if (!res.ok) throw new Error(data.error || "Erro na API");
   if (!data.text?.trim()) throw new Error("Resposta vazia da API");
   return data.text;
+}
+
+// Groq's JSON mode makes malformed output rare, but mobile clients occasionally still
+// receive text wrapped in stray markdown or with a trailing/leading fragment. Try a clean
+// parse first, then fall back to extracting the outermost {...} block before giving up.
+function parseGameJSON(raw) {
+  const cleaned = raw.replace(/```json|```/g, "").trim();
+  try { return JSON.parse(cleaned); } catch (e) {}
+  const start = cleaned.indexOf("{");
+  const end = cleaned.lastIndexOf("}");
+  if (start !== -1 && end !== -1 && end > start) {
+    try { return JSON.parse(cleaned.slice(start, end + 1)); } catch (e) {}
+  }
+  throw new Error("Não foi possível interpretar a resposta do narrador.");
 }
 
 function saveToStorage(data) {
@@ -85,6 +99,7 @@ export default function GameV2() {
   const [narrative, setNarrative] = useState("");
   const [options, setOptions] = useState([]);
   const [gameState, setGameState] = useState(INITIAL_STATE);
+  const [activeSituations, setActiveSituations] = useState([]);
   const [alertMsg, setAlertMsg] = useState(null);
   const [activeChar, setActiveChar] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -116,7 +131,7 @@ export default function GameV2() {
 
   function handleSaveButton() {
     setSaveStatus("saving");
-    const data = { playerName, messages, narrative, options, gameState,
+    const data = { playerName, messages, narrative, options, gameState, activeSituations,
       alert: alertMsg, activeChar, turn, history, savedAt: Date.now() };
     const ok = doSave(data);
     setSaveStatus(ok ? "saved" : "error");
@@ -129,6 +144,7 @@ export default function GameV2() {
     setPlayerName(s.playerName || ""); setMessages(s.messages || []);
     setNarrative(s.narrative || ""); setOptions(s.options || []);
     setGameState(s.gameState || INITIAL_STATE); setAlertMsg(s.alert || null);
+    setActiveSituations(s.activeSituations || []);
     setActiveChar(s.activeChar || null); setTurn(s.turn || 0);
     setHistory(s.history || []); setSavedAt(s.savedAt || null);
     setPhase("playing"); setTyping(false);
@@ -143,25 +159,26 @@ export default function GameV2() {
     const name = playerName.trim() || "Vice-Presidente";
     deleteSave();
     setLoading(true); setStartError(null);
-    setHistory([]); setTurn(0); setNarrative(""); setOptions([]); setEnding(null);
+    setHistory([]); setTurn(0); setNarrative(""); setOptions([]); setEnding(null); setActiveSituations([]);
     const userMsg = { role: "user", content: `Meu nome é ${name}. Sou o Vice-Presidente de Valdoria. Inicie a crise de sucessão desde o começo, com uma introdução cinematográfica que me situe na crise.` };
     const msgs = [userMsg];
     setMessages(msgs);
     try {
-      const raw = await callAPI(msgs);
-      const parsed = JSON.parse(raw.replace(/```json|```/g, "").trim());
+      const raw = await callAPI(msgs, 1);
+      const parsed = parseGameJSON(raw);
       const allMsgs = [...msgs, { role: "assistant", content: raw }];
       const st = parsed.estado || INITIAL_STATE;
       const narr = parsed.narrativa || "";
       const opts = parsed.opcoes || [];
+      const sits = parsed.situacoes_ativas || [];
       const alt = parsed.alerta || null;
       const chr = parsed.personagem_ativo || null;
       const fin = parsed.final || null;
-      setNarrative(narr); setOptions(opts); setGameState(st);
+      setNarrative(narr); setOptions(opts); setGameState(st); setActiveSituations(sits);
       setAlertMsg(alt); setActiveChar(chr); setMessages(allMsgs);
       setTurn(1); setPhase("playing"); setTyping(true);
       doSave({ playerName: name, messages: allMsgs, narrative: narr, options: opts,
-        gameState: st, alert: alt, activeChar: chr, turn: 1, history: [], savedAt: Date.now() });
+        gameState: st, activeSituations: sits, alert: alt, activeChar: chr, turn: 1, history: [], savedAt: Date.now() });
       if (fin) { setEnding(fin); setTimeout(() => { setPhase("ended"); deleteSave(); }, 4500); }
     } catch (e) {
       setStartError("Erro ao iniciar: " + e.message);
@@ -171,30 +188,34 @@ export default function GameV2() {
 
   async function chooseOption(opt) {
     if (loading || typing) return;
+    // Keep the current options/messages/history so a failed request can be retried
+    // without losing the turn — important on flaky mobile connections.
+    const prevOptions = options;
     const newHistory = [...history, { turn, text: opt }];
-    setHistory(newHistory); setLoading(true); setOptions([]); setAlertMsg(null);
+    setLoading(true); setAlertMsg(null);
     const userMsg = { role: "user", content: `Minha decisão: ${opt}` };
     const newMsgs = [...messages, userMsg];
-    setMessages(newMsgs);
     try {
-      const raw = await callAPI(newMsgs);
-      const parsed = JSON.parse(raw.replace(/```json|```/g, "").trim());
+      const raw = await callAPI(newMsgs, turn + 1);
+      const parsed = parseGameJSON(raw);
       const allMsgs = [...newMsgs, { role: "assistant", content: raw }];
       const st = parsed.estado || gameState;
       const narr = parsed.narrativa;
       const opts = parsed.opcoes || [];
+      const sits = parsed.situacoes_ativas || activeSituations;
       const alt = parsed.alerta || null;
       const chr = parsed.personagem_ativo || null;
       const fin = parsed.final || null;
       const newTurn = turn + 1;
-      setNarrative(narr); setOptions(opts); setGameState(st);
-      setAlertMsg(alt); setActiveChar(chr); setMessages(allMsgs);
+      setNarrative(narr); setOptions(opts); setGameState(st); setActiveSituations(sits);
+      setAlertMsg(alt); setActiveChar(chr); setMessages(allMsgs); setHistory(newHistory);
       setTurn(newTurn); setTyping(true);
       doSave({ playerName, messages: allMsgs, narrative: narr, options: opts,
-        gameState: st, alert: alt, activeChar: chr, turn: newTurn, history: newHistory, savedAt: Date.now() });
+        gameState: st, activeSituations: sits, alert: alt, activeChar: chr, turn: newTurn, history: newHistory, savedAt: Date.now() });
       if (fin) { setEnding(fin); setTimeout(() => { setPhase("ended"); deleteSave(); }, 4500); }
     } catch (e) {
-      setAlertMsg("Erro de conexão. Tente novamente.");
+      setOptions(prevOptions);
+      setAlertMsg("Erro de conexão. Sua decisão não foi perdida — tente novamente.");
     }
     setLoading(false);
   }
@@ -276,7 +297,7 @@ export default function GameV2() {
             </div>
           ))}
         </div>
-        <button onClick={() => { setPhase("intro"); setMessages([]); setHistory([]); setTurn(0); setGameState(INITIAL_STATE); setPlayerName(""); setEnding(null); }}
+        <button onClick={() => { setPhase("intro"); setMessages([]); setHistory([]); setTurn(0); setGameState(INITIAL_STATE); setActiveSituations([]); setPlayerName(""); setEnding(null); }}
           style={{ padding: "12px 32px", background: "#c0392b", color: "#fff", border: "none", borderRadius: 4, cursor: "pointer", fontSize: 13, fontFamily: "Georgia, serif" }}>
           Nova Campanha
         </button>
@@ -308,6 +329,14 @@ export default function GameV2() {
       <div style={{ borderRight: "1px solid #1a1a2e", padding: 20, background: "#07070f", overflowY: "auto" }}>
         <div style={{ fontSize: 10, letterSpacing: "0.3em", color: "#555", marginBottom: 16, textTransform: "uppercase" }}>Estado institucional</div>
         {STATE_CONFIG.map((m) => <StateBar key={m.key} {...m} value={gameState[m.key] ?? 0} />)}
+        {activeSituations.length > 0 && (
+          <div style={{ marginTop: 24, borderTop: "1px solid #1a1a2e", paddingTop: 20 }}>
+            <div style={{ fontSize: 10, letterSpacing: "0.3em", color: "#555", marginBottom: 12, textTransform: "uppercase" }}>Frentes em aberto</div>
+            {activeSituations.map((s, i) => (
+              <div key={i} style={{ fontSize: 11, color: "#6b6b7a", marginBottom: 7, lineHeight: 1.4, paddingLeft: 10, borderLeft: "2px solid #2a2a3a" }}>{s}</div>
+            ))}
+          </div>
+        )}
         <div style={{ marginTop: 24, borderTop: "1px solid #1a1a2e", paddingTop: 20 }}>
           <div style={{ fontSize: 10, letterSpacing: "0.3em", color: "#555", marginBottom: 12, textTransform: "uppercase" }}>Figuras de Valdoria</div>
           {ACTORS.map(([name, role]) => (
@@ -355,7 +384,7 @@ export default function GameV2() {
                     style={{ background: "transparent", border: "1px solid #1e1e30", borderRadius: 4, padding: "11px 16px", color: "#c8bfb0", fontSize: 13, textAlign: "left", cursor: "pointer", fontFamily: "Georgia, serif", lineHeight: 1.5, transition: "all 0.2s" }}
                     onMouseEnter={(e) => { e.currentTarget.style.borderColor = "#c0392b"; e.currentTarget.style.background = "#0f0508"; }}
                     onMouseLeave={(e) => { e.currentTarget.style.borderColor = "#1e1e30"; e.currentTarget.style.background = "transparent"; }}>
-                    <span style={{ color: "#c0392b", marginRight: 10, fontSize: 11 }}>{["I", "II", "III"][i]}</span>{opt}
+                    <span style={{ color: "#c0392b", marginRight: 10, fontSize: 11 }}>{["I", "II", "III", "IV", "V"][i]}</span>{opt}
                   </button>
                 ))}
               </div>
