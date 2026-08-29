@@ -33,7 +33,9 @@ async function callAPI(messages, turn) {
 // receive text wrapped in stray markdown or with a trailing/leading fragment. Try a clean
 // parse first, then fall back to extracting the outermost {...} block before giving up.
 function parseGameJSON(raw) {
-  const cleaned = raw.replace(/```json|```/g, "").trim();
+  // openai/gpt-oss-120b (Groq's reasoning model) occasionally leaks Harmony-format
+  // control tokens like <|channel|> or <|return|> into content; strip them defensively.
+  const cleaned = raw.replace(/<\|[a-z_]+\|>/gi, "").replace(/```json|```/g, "").trim();
   try { return JSON.parse(cleaned); } catch (e) {}
   const start = cleaned.indexOf("{");
   const end = cleaned.lastIndexOf("}");

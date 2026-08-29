@@ -143,7 +143,7 @@ export default function Game() {
     setMessages(msgs);
     try {
       const raw = await callAPI(msgs);
-      const parsed = JSON.parse(raw.replace(/```json|```/g, "").trim());
+      const parsed = JSON.parse(raw.replace(/<\|[a-z_]+\|>/gi, "").replace(/```json|```/g, "").trim());
       const allMsgs = [...msgs, { role: "assistant", content: raw }];
       const mets = parsed.metricas || INITIAL_METRICS;
       const narr = parsed.narrativa || "";
@@ -170,7 +170,7 @@ export default function Game() {
     setMessages(newMsgs);
     try {
       const raw = await callAPI(newMsgs);
-      const parsed = JSON.parse(raw.replace(/```json|```/g, "").trim());
+      const parsed = JSON.parse(raw.replace(/<\|[a-z_]+\|>/gi, "").replace(/```json|```/g, "").trim());
       const allMsgs = [...newMsgs, { role: "assistant", content: raw }];
       const mets = parsed.metricas || metrics;
       const narr = parsed.narrativa;

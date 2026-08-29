@@ -332,8 +332,11 @@ export default async function handler(req, res) {
 
   try {
     const body = {
-      model: "llama-3.3-70b-versatile",
-      max_tokens: (isV2 || isGoverno) ? 2000 : 1000,
+      // llama-3.3-70b-versatile was deprecated by Groq (June 2026); openai/gpt-oss-120b
+      // is Groq's recommended replacement. It's a reasoning model, so give it more room
+      // (max_completion_tokens, not the deprecated max_tokens) to cover reasoning + JSON output.
+      model: "openai/gpt-oss-120b",
+      max_completion_tokens: (isV2 || isGoverno) ? 3000 : 1200,
       messages: [
         { role: "system", content: SYSTEM_PROMPT },
         ...messages,
