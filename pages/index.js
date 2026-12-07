@@ -90,6 +90,7 @@ export default function Game() {
   const [hasSave, setHasSave] = useState(false);
   const [saveStatus, setSaveStatus] = useState(null);
   const [startError, setStartError] = useState(null);
+  const [panelOpen, setPanelOpen] = useState(false);
   const logRef = useRef(null);
 
   useEffect(() => {
@@ -99,7 +100,7 @@ export default function Game() {
   }, []);
 
   useEffect(() => {
-    if (logRef.current) logRef.current.scrollTop = logRef.current.scrollHeight;
+    if (logRef.current) logRef.current.scrollTop = 0;
   }, [narrative, loading]);
 
   function doSave(data) {
@@ -143,7 +144,7 @@ export default function Game() {
     setMessages(msgs);
     try {
       const raw = await callAPI(msgs);
-      const parsed = JSON.parse(raw.replace(/<\|[a-z_]+\|>/gi, "").replace(/```json|```/g, "").trim());
+      const parsed = JSON.parse(raw.replace(/```json|```/g, "").trim());
       const allMsgs = [...msgs, { role: "assistant", content: raw }];
       const mets = parsed.metricas || INITIAL_METRICS;
       const narr = parsed.narrativa || "";
@@ -170,7 +171,7 @@ export default function Game() {
     setMessages(newMsgs);
     try {
       const raw = await callAPI(newMsgs);
-      const parsed = JSON.parse(raw.replace(/<\|[a-z_]+\|>/gi, "").replace(/```json|```/g, "").trim());
+      const parsed = JSON.parse(raw.replace(/```json|```/g, "").trim());
       const allMsgs = [...newMsgs, { role: "assistant", content: raw }];
       const mets = parsed.metricas || metrics;
       const narr = parsed.narrativa;
@@ -252,16 +253,6 @@ export default function Game() {
             {startError}
           </div>
         )}
-
-        <div style={{ marginTop: 28, paddingTop: 20, borderTop: "1px solid #16162a" }}>
-          <div style={{ fontSize: 10, letterSpacing: "0.3em", color: "#444", marginBottom: 10, textTransform: "uppercase" }}>Nova campanha</div>
-          <a href="/v2" style={{ display: "block", width: "100%", boxSizing: "border-box", padding: "14px", background: "transparent", color: "#c8bfb0", border: "1px solid #2a2a3a", borderRadius: 4, fontSize: 13, letterSpacing: "0.15em", textTransform: "uppercase", textDecoration: "none", fontFamily: "Georgia, serif", textAlign: "center", marginBottom: 10 }}>
-            Jogar V2 · Linha de Sucessão
-          </a>
-          <a href="/governo" style={{ display: "block", width: "100%", boxSizing: "border-box", padding: "14px", background: "transparent", color: "#c8bfb0", border: "1px solid #2a2a3a", borderRadius: 4, fontSize: 13, letterSpacing: "0.15em", textTransform: "uppercase", textDecoration: "none", fontFamily: "Georgia, serif", textAlign: "center" }}>
-            Continuação do Governo
-          </a>
-        </div>
       </div>
     </div>
   );
@@ -288,69 +279,73 @@ export default function Game() {
     </div>
   );
 
-  // MAIN GAME
+  // MAIN GAME (mobile)
   return (
-    <div style={{ minHeight: "100vh", display: "grid", gridTemplateColumns: "250px 1fr", gridTemplateRows: "50px 1fr auto" }}>
+    <div style={{ height: "100dvh", display: "flex", flexDirection: "column", overflow: "hidden" }}>
 
-      {/* Header */}
-      <div style={{ gridColumn: "1/-1", borderBottom: "1px solid #1a1a2e", padding: "0 20px", display: "flex", alignItems: "center", justifyContent: "space-between", background: "#07070f" }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 16 }}>
-          <span style={{ fontSize: 11, letterSpacing: "0.3em", color: "#c0392b", textTransform: "uppercase" }}>Nos Bastidores</span>
-          <span style={{ fontSize: 11, color: "#333" }}>Turno {turn}</span>
+      {/* Topo compacto */}
+      <div style={{ flex: "none", borderBottom: "1px solid #1a1a2e", background: "#07070f", padding: "10px 14px 4px" }}>
+        <div style={{ display: "flex", alignItems: "baseline", gap: 10, flexWrap: "wrap" }}>
+          <span style={{ fontSize: 11, letterSpacing: "0.25em", color: "#c0392b", textTransform: "uppercase" }}>Nos Bastidores</span>
+          <span style={{ fontSize: 11, color: "#555" }}>Turno {turn}</span>
         </div>
-        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-          {savedAt && !saveStatus && <span style={{ fontSize: 10, color: "#2a2a3a" }}>{fmtDate(savedAt)}</span>}
+        <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", marginTop: 6 }}>
+          {savedAt && !saveStatus && <span style={{ fontSize: 10, color: "#444" }}>{fmtDate(savedAt)}</span>}
           <button onClick={handleSaveButton} disabled={saveStatus === "saving" || turn === 0}
             style={{ padding: "5px 12px", background: "#0d0d18", border: `1px solid ${saveBtnBorder}`, borderRadius: 4, color: saveBtnColor, fontSize: 11, cursor: turn === 0 ? "not-allowed" : "pointer", fontFamily: "Georgia, serif", transition: "all 0.3s" }}>
             {saveBtnLabel}
           </button>
-          {activeChar && <span style={{ fontSize: 11, color: "#444" }}>Em cena: <span style={{ color: "#aaa" }}>{activeChar}</span></span>}
+          {activeChar && <span style={{ fontSize: 11, color: "#555" }}>Em cena: <span style={{ color: "#aaa" }}>{activeChar}</span></span>}
         </div>
-      </div>
 
-      {/* Sidebar */}
-      <div style={{ borderRight: "1px solid #1a1a2e", padding: 20, background: "#07070f", overflowY: "auto" }}>
-        <div style={{ fontSize: 10, letterSpacing: "0.3em", color: "#555", marginBottom: 16, textTransform: "uppercase" }}>Situação</div>
-        {METRIC_CONFIG.map((m) => <MetricBar key={m.key} {...m} value={metrics[m.key]} />)}
-        <div style={{ marginTop: 24, borderTop: "1px solid #1a1a2e", paddingTop: 20 }}>
-          <div style={{ fontSize: 10, letterSpacing: "0.3em", color: "#555", marginBottom: 12, textTransform: "uppercase" }}>Atores</div>
-          {ACTORS.map(([name, role]) => (
-            <div key={name} style={{ marginBottom: 7, display: "flex", justifyContent: "space-between" }}>
-              <span style={{ fontSize: 12, color: activeChar === name ? "#f0e6d3" : "#555" }}>{name}</span>
-              <span style={{ fontSize: 10, color: "#333" }}>{role}</span>
-            </div>
-          ))}
-        </div>
-      </div>
+        {/* Setinha */}
+        <button onClick={() => setPanelOpen(!panelOpen)}
+          aria-label={panelOpen ? "Fechar painel" : "Abrir painel"}
+          style={{ display: "block", width: "100%", background: "transparent", border: "none", color: "#666", fontSize: 16, padding: "4px 0 2px", cursor: "pointer", lineHeight: 1 }}>
+          {panelOpen ? "▲" : "▼"}
+        </button>
 
-      {/* Narrative */}
-      <div style={{ display: "flex", flexDirection: "column", overflow: "hidden" }}>
-        <div ref={logRef} style={{ flex: 1, overflowY: "auto", padding: "28px 32px" }}>
-          {alertMsg && (
-            <div style={{ background: "#1a0a0a", border: "1px solid #c0392b", borderRadius: 4, padding: "8px 14px", fontSize: 12, color: "#e74c3c", marginBottom: 20 }}>
-              ⚠ {alertMsg}
+        {/* Painel expansível */}
+        {panelOpen && (
+          <div style={{ maxHeight: "55dvh", overflowY: "auto", padding: "10px 4px 14px", borderTop: "1px solid #1a1a2e" }}>
+            <div style={{ fontSize: 10, letterSpacing: "0.3em", color: "#555", marginBottom: 12, textTransform: "uppercase" }}>Situação</div>
+            {METRIC_CONFIG.map((m) => <MetricBar key={m.key} {...m} value={metrics[m.key]} />)}
+            <div style={{ marginTop: 18, borderTop: "1px solid #1a1a2e", paddingTop: 14 }}>
+              <div style={{ fontSize: 10, letterSpacing: "0.3em", color: "#555", marginBottom: 10, textTransform: "uppercase" }}>Atores</div>
+              {ACTORS.map(([name, role]) => (
+                <div key={name} style={{ marginBottom: 7, display: "flex", justifyContent: "space-between" }}>
+                  <span style={{ fontSize: 12, color: activeChar === name ? "#f0e6d3" : "#777" }}>{name}</span>
+                  <span style={{ fontSize: 10, color: "#444" }}>{role}</span>
+                </div>
+              ))}
             </div>
-          )}
-          <div style={{ fontSize: 15, lineHeight: 1.9, color: "#ccc", maxWidth: 680 }}>
-            {loading && !narrative
-              ? <span style={{ color: "#333", fontSize: 13, animation: "pulse 1s infinite" }}>Processando consequências...</span>
-              : typing
-              ? <TypingText text={narrative} onDone={() => setTyping(false)} />
-              : narrative}
           </div>
+        )}
+      </div>
+
+      {/* Texto + decisões */}
+      <div ref={logRef} style={{ flex: 1, overflowY: "auto", padding: "18px 16px 28px" }}>
+        {alertMsg && (
+          <div style={{ background: "#1a0a0a", border: "1px solid #c0392b", borderRadius: 4, padding: "8px 14px", fontSize: 12, color: "#e74c3c", marginBottom: 16 }}>
+            ⚠ {alertMsg}
+          </div>
+        )}
+        <div style={{ fontSize: 15, lineHeight: 1.8, color: "#ccc" }}>
+          {loading && !narrative
+            ? <span style={{ color: "#333", fontSize: 13, animation: "pulse 1s infinite" }}>Processando consequências...</span>
+            : typing
+            ? <TypingText text={narrative} onDone={() => setTyping(false)} />
+            : narrative}
         </div>
 
-        {/* Options */}
-        <div style={{ borderTop: "1px solid #1a1a2e", padding: "20px 32px", background: "#07070f" }}>
+        <div style={{ marginTop: 24 }}>
           {!typing && !loading && options.length > 0 && (
             <>
               <div style={{ fontSize: 10, letterSpacing: "0.3em", color: "#555", marginBottom: 12, textTransform: "uppercase" }}>Sua decisão</div>
               <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
                 {options.map((opt, i) => (
                   <button key={i} onClick={() => chooseOption(opt)}
-                    style={{ background: "transparent", border: "1px solid #1e1e30", borderRadius: 4, padding: "11px 16px", color: "#c8bfb0", fontSize: 13, textAlign: "left", cursor: "pointer", fontFamily: "Georgia, serif", lineHeight: 1.5, transition: "all 0.2s" }}
-                    onMouseEnter={(e) => { e.currentTarget.style.borderColor = "#c0392b"; e.currentTarget.style.background = "#0f0508"; }}
-                    onMouseLeave={(e) => { e.currentTarget.style.borderColor = "#1e1e30"; e.currentTarget.style.background = "transparent"; }}>
+                    style={{ background: "transparent", border: "1px solid #1e1e30", borderRadius: 4, padding: "11px 14px", color: "#c8bfb0", fontSize: 13, textAlign: "left", cursor: "pointer", fontFamily: "Georgia, serif", lineHeight: 1.5 }}>
                     <span style={{ color: "#c0392b", marginRight: 10, fontSize: 11 }}>{["I", "II", "III"][i]}</span>{opt}
                   </button>
                 ))}
