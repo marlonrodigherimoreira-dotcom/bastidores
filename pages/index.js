@@ -188,7 +188,8 @@ export default function Game() {
         setTimeout(() => { setPhase("gameover"); deleteSave(); }, 4000);
       }
     } catch (e) {
-      setAlertMsg("Erro de conexão. Tente novamente.");
+      setOptions(options); setMessages(messages); setHistory(history);
+      setAlertMsg("Não consegui gerar o próximo capítulo (" + (e.message || "erro") + "). Escolha uma opção para tentar de novo.");
     }
     setLoading(false);
   }
