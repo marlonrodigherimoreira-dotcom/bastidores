@@ -61,6 +61,7 @@ function extractJSON(str) {
 // Lê a saída do modelo: narrativa em texto puro + separador + JSON.
 function parseModelOutput(raw) {
   if (!raw || typeof raw !== "string") return null;
+  raw = raw.replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
   let narrativa = "";
   let dados = null;
 
@@ -169,6 +170,28 @@ function buildSystem(messages, state) {
   );
 }
 
+// Modelo configurável por variável de ambiente (GROQ_MODEL). Se um modelo for
+// desativado pelo Groq, o código tenta o próximo da lista automaticamente.
+function getModels() {
+  const list = [process.env.GROQ_MODEL, "openai/gpt-oss-120b", "qwen/qwen3.8-27b"].filter(Boolean);
+  return [...new Set(list)];
+}
+
+function buildBody(model, system, recent, extras) {
+  const body = {
+    model,
+    temperature: 0.85,
+    // Modelos com raciocínio gastam parte desse limite pensando, por isso o valor é alto.
+    max_completion_tokens: 4000,
+    messages: [{ role: "system", content: system }, ...recent],
+  };
+  if (extras && model.startsWith("openai/gpt-oss")) {
+    body.reasoning_effort = "low";
+    body.include_reasoning = false;
+  }
+  return body;
+}
+
 export default async function handler(req, res) {
   if (req.method !== "POST") return res.status(405).json({ error: "Method not allowed" });
 
@@ -190,9 +213,13 @@ export default async function handler(req, res) {
   if (recent.length > 7) recent = recent.slice(-7);
   while (recent.length > 1 && recent[0].role !== "user") recent.shift();
 
+  const models = getModels();
+  let modelIndex = 0;
+  let extras = true;
+  let attempts = 0;
   let lastError = "A IA devolveu uma resposta fora do formato. Tente novamente.";
 
-  for (let attempt = 0; attempt < 3; attempt++) {
+  while (attempts < 3) {
     try {
       const response = await fetch("https://api.groq.com/openai/v1/chat/completions", {
         method: "POST",
@@ -200,19 +227,31 @@ export default async function handler(req, res) {
           "Content-Type": "application/json",
           Authorization: `Bearer ${apiKey}`,
         },
-        body: JSON.stringify({
-          model: "llama-3.3-70b-versatile",
-          max_tokens: 2000,
-          temperature: 0.85,
-          messages: [{ role: "system", content: system }, ...recent],
-        }),
+        body: JSON.stringify(buildBody(models[modelIndex], system, recent, extras)),
       });
 
       const data = await response.json();
 
       if (!response.ok) {
+        const msg = data.error?.message || "API error";
+
+        // Modelo desativado ou sem acesso: passa para o próximo da lista.
+        const modelGone =
+          response.status === 404 ||
+          /does not exist|decommission|deprecated|do not have access|not found/i.test(msg);
+        if (modelGone && modelIndex < models.length - 1) {
+          modelIndex++;
+          continue;
+        }
+
+        // Parâmetro de raciocínio não aceito: tenta de novo sem ele.
+        if (response.status === 400 && extras && /reasoning|unsupported|unknown|invalid/i.test(msg)) {
+          extras = false;
+          continue;
+        }
+
         // Limite de uso, chave inválida etc.: não adianta repetir.
-        return res.status(response.status).json({ error: data.error?.message || "API error" });
+        return res.status(response.status).json({ error: msg });
       }
 
       const raw = data.choices?.[0]?.message?.content || "";
@@ -222,8 +261,10 @@ export default async function handler(req, res) {
       if (result) {
         return res.status(200).json({ text: JSON.stringify(result) });
       }
+      attempts++;
     } catch (err) {
       lastError = err.message || lastError;
+      attempts++;
     }
   }
 
